@@ -1,0 +1,28 @@
+preprocess:
+  clip_limit: 2.0
+  tile_grid: [8, 8]
+  mask_thresh: 30
+
+ecc:
+  motion: homography
+  n_iter: 200
+  eps: 1.0e-6
+
+orb:
+  nfeatures: 2000
+  min_matches: 12
+  ransac_thresh: 5.0
+preprocess:
+  clip_limit: 2.0
+  tile_grid: [8, 8]
+  mask_thresh: 30
+
+ecc:
+  motion: affine        # homography | affine
+  n_iter: 500
+  eps: 1.0e-7
+
+orb:
+  nfeatures: 1000
+  min_matches: 12
+  ransac_thresh: 5.0
