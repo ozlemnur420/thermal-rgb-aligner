@@ -1,6 +1,6 @@
 ﻿# thermal-rgb-aligner
 
-Cross-modal thermal (IR) and visible (RGB) image registration pipeline built with OpenCV, evaluated on the **LLVIP** dataset.
+Cross-modal thermal (IR) and visible (RGB) image registration pipeline built with OpenCV, evaluated on the **LLVIP** dataset (1,500 pairs).
 
 ## Why Not Raw Intensity / ORB?
 A 25-pair audit of LLVIP revealed severe cross-modal differences:
@@ -16,17 +16,25 @@ Because of this, standard ORB+RANSAC (8-DOF) and single-scale raw intensity ECC 
 2. **Motion model:** Euclidean (`cv2.MOTION_EUCLIDEAN`).
 3. **Optimization:** Coarse-to-fine Pyramid ECC (`scales=(0.25, 0.5, 1.0)`).
 
-## Benchmark (Synthetic Ground-Truth Warp — 10 Pairs)
+## Benchmark (Synthetic Ground-Truth Warp)
 Each RGB image was warped with a known Euclidean transform (**1.5° rotation + `(10, -8)` px translation**) and aligned back to the original IR frame.
 
+### 1. Initial Ablation (10 Pairs)
 | Method | Mean Corner Error (px) | Success Rate | Under 5 px |
 | :--- | :---: | :---: | :---: |
 | `raw_ecc` (intensity) | 130.70 | 0/10 | 0% |
 | `grad_pyr` (CLAHE + Sobel) | 5.43 | 10/10 | 30% |
 | **`dt_ecc` (Canny + Distance Transform)** | **4.14** | **10/10** | **90%** |
 
-- **31.6x lower error** (96.8% reduction) compared to raw intensity ECC.
-- Error range across all 10 pairs (`dt_ecc`): **`2.88 px` – `6.08 px`** (best: `190007` at **2.88 px**).
+### 2. Full Dataset Validation (1,500 Pairs)
+| Method | Mean (px) | Std (px) | Median (px) | `< 5 px` | `< 10 px` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `raw_ecc` (intensity) | 96.28 | 54.37 | 109.25 | 0.0% | 2.3% |
+| `grad_pyr` (CLAHE + Sobel) | 4.23 | 10.04 | 4.54 | 61.2% | 98.2% |
+| **`dt_ecc` (Canny + Distance Transform)** | **4.60** | **10.72** | **3.43** | **89.5%** | **95.5%** |
+
+- **`dt_ecc` achieved 89.5% under 5 px (median `3.43 px`)**, reducing median error by **31.9x (96.9%)** compared to raw intensity ECC (`109.25 px`).
+- **`grad_pyr`** achieved higher `< 10 px` stability (**98.2%**), highlighting a clear next-stage engineering insight: using `dt_ecc` as the primary aligner with `grad_pyr` fallback on edge-sparse outlier scenes.
 
 ## Visual Verification
 Comparison panels generated in `outputs/visuals/`:
