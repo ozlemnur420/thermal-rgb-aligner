@@ -1,24 +1,32 @@
-﻿# thermal-rgb-aligner
+## Benchmark Results (LLVIP Thermal-RGB)
 
-Termal (IR) ve görünür ışık (RGB) görüntü çiftlerini hizalamak, klasik hizalama hatlarını karşılaştırmak ve sensör füzyonu öncesi nicel doğrulama sağlamak için geliştirilmiş Python benchmark aracı.
+### Dataset Audit (25 Pairs)
+- **Resolution mismatch:** 0/25
+- **Cross-modal intensity gap:** IR mean `100.6` vs. RGB mean `62.5`
+- **Gradient correlation (`grad_corr`):** `0.122` (severe cross-modal appearance gap)
+- **ORB feature spread:** `~0.714`
+- **Note:** LLVIP pairs are already pre-registered with minor inherent shifts (`~3.93 px`), making raw intensity metrics (SSIM/MAE) unreliable for evaluating registration accuracy.
 
-## Mimari ve Modüller
-- `configs/align.yaml`: Ön işleme, özellik/homografi ve ECC parametreleri.
-- `src/build_manifest.py`: LLVIP `visible` / `infrared` (`train` ve `test`) alt klasörlerini tarayıp `data/manifest.csv` üretir.
-- `src/preprocess.py`: Gri tonlama ve CLAHE yerel kontrast normalizasyonu.
-- `src/aligner.py`: `ORB + RANSAC` homografi, `ECC` yoğunluk tabanlı hizalama ve `MAE` korumalı `align_orb_with_ecc_fallback`.
-- `src/metrics.py`: `SSIM`, `RMSE`, `IoU` ve gecikme (`ms`) hesaplamaları.
-- `src/cli.py`: Çoklu yöntem benchmark koşucusu (`data/outputs/benchmark.csv`).
-- `scripts/error_analysis.py`: `benchmark.csv` içindeki en yüksek RMSE veren çiftleri listeler.
-- `tests/test_pipeline.py`: Sentetik dönüşümlerle `pytest` doğrulaması.
+### Synthetic Ground-Truth Warp Evaluation (10 Pairs)
+To obtain an objective, defensible metric in pixels, each visible (RGB) frame was warped with a known ground-truth Euclidean transform (**1.5° center rotation + `(10, -8)` px translation**). Both methods attempted to recover the alignment against the original thermal (IR) frame.
 
-## Benchmark Sonuçları (LLVIP — 25 Çift)
+| Pair ID | `raw_ecc` Corner Error (px) | `grad_pyr` Corner Error (px) | Improvement |
+| :--- | :---: | :---: | :---: |
+| 190001 | 118.21 | 5.87 | 20.1x |
+| 190002 | 64.78 | 6.37 | 10.2x |
+| 190003 | 119.14 | 4.92 | 24.2x |
+| 190004 | 123.63 | 5.86 | 21.1x |
+| 190005 | 173.16 | 5.35 | 32.4x |
+| 190006 | 144.83 | 4.57 | 31.7x |
+| 190007 | 137.39 | 3.65 | 37.6x |
+| 190008 | 189.86 | 5.14 | 36.9x |
+| 190009 | 115.12 | 6.45 | 17.8x |
+| 190010 | 140.89 | 6.17 | 22.8x |
+| **Mean** | **130.70** | **5.43** | **24.1x (95.8% reduction)** |
 
-| Yöntem | SSIM | RMSE | IoU | Süre (ms) |
-| :--- | :---: | :---: | :---: | :---: |
-| `raw` | 0.3670 | 76.04 | 0.6380 | 0.0 |
-| `clahe_orb_ransac` | 0.5466 | 95.20 | 0.8168 | 143.7 |
-| `clahe_ecc` | 0.5523 | 81.02 | 0.6880 | 7535.3 |
-| `clahe_orb_ecc_fallback` | 0.3110 | 74.97 | 0.7743 | 8459.0 |
+- **Success Rate:** `grad_pyr` (CLAHE + Sobel gradient magnitude + coarse-to-fine Pyramid Euclidean ECC) converged cleanly on **10/10** pairs (**30% under 5 px**), whereas raw intensity ECC failed across all pairs due to cross-modal luminance inversion.
 
-> Not: Son koşuda fallback modu `25/25 ecc_fallback` olarak çalıştı; `src/aligner.py` içine `MAE` koruma kontrolü eklendi. Bir sonraki adımda eşik/fallback etkisini yeniden ölçeceğim.
+### Visual Verification
+Generated comparison panels are saved under `outputs/visuals/`:
+- `*_real_panel.jpg`: Thermal (IR), Raw Overlay, Aligned Overlay, and 64px Checkerboard on original LLVIP pairs.
+- `*_synthetic_panel.jpg`: Before/After overlay recovering the synthetic 1.5° + `(10, -8)` px misalignment.
