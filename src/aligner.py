@@ -119,6 +119,9 @@ def align_orb_with_ecc_fallback(
         eps=ecc_eps,
     )
     if ecc_ok:
-        return ecc_aligned, warp, "ecc_fallback", inliers
+        ecc_mae = float(np.mean(np.abs(ref_gray.astype(np.float32) - ecc_aligned.astype(np.float32))))
+        raw_mae = float(np.mean(np.abs(ref_gray.astype(np.float32) - mov_gray.astype(np.float32))))
+        if ecc_mae <= raw_mae * 1.05:
+            return ecc_aligned, warp, "ecc_fallback", inliers
 
     return mov_gray.copy(), None, "raw_fallback", inliers
