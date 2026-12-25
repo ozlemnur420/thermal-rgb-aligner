@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 from skimage.metrics import structural_similarity as ssim
 
@@ -13,19 +14,19 @@ def compute_metrics(
 
     if valid_mask is None:
         valid_mask = aligned_gray > 0
+    valid_mask = valid_mask.astype(bool)
 
     if np.any(valid_mask):
-        ref_eval = np.where(valid_mask, ref_f, 0.0)
-        aln_eval = np.where(valid_mask, aln_f, 0.0)
         diff = np.abs(ref_f[valid_mask] - aln_f[valid_mask])
-        rmse = float(np.sqrt(np.mean((ref_f[valid_mask] - aln_f[valid_mask]) ** 2)))
-        p95_err = float(np.percentile(diff, 95))
     else:
-        ref_eval, aln_eval = ref_f, aln_f
-        rmse = float(np.sqrt(np.mean((ref_f - aln_f) ** 2)))
-        p95_err = float(np.percentile(np.abs(ref_f - aln_f), 95))
+        diff = np.abs(ref_f - aln_f)
+    rmse = float(np.sqrt(np.mean(diff**2)))
+    p95_err = float(np.percentile(diff, 95))
 
-    ssim_val = float(ssim(ref_eval, aln_eval, data_range=255.0))
+    # SSIM is averaged only over windows that lie inside the valid region.
+    _, ssim_map = ssim(ref_f, aln_f, data_range=255.0, full=True)
+    core = cv2.erode(valid_mask.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(bool)
+    ssim_val = float(ssim_map[core].mean()) if core.any() else float("nan")
 
     ref_mask = (ref_gray > mask_thresh) & valid_mask
     aln_mask = (aligned_gray > mask_thresh) & valid_mask
@@ -37,4 +38,5 @@ def compute_metrics(
         "rmse": rmse,
         "iou": iou,
         "p95_abs_diff": p95_err,
+        "coverage": float(valid_mask.mean()),
     }
