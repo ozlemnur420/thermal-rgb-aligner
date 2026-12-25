@@ -63,3 +63,7 @@ The **LLVIP** dataset is not included in this repository due to its size (~3.7 G
 
 ## License
 MIT License.
+
+## Future Work
+- **Hybrid fallback strategy:** Use `dt_ecc` as the primary aligner with automatic fallback to `grad_pyr` on edge-sparse scenes where `grad_pyr` demonstrated higher `< 10 px` stability (`98.2%`).
+- **Real-pair quantitative validation:** Evaluate alignment accuracy on manually annotated real thermal-visible pairs to measure performance beyond synthetic warp recovery and LLVIP's inherent pre-registration shift.
