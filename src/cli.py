@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 import csv
@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import yaml
 
-from src.aligner import align_ecc, align_orb_ransac
+from src.aligner import align_ecc, align_orb_ransac, align_orb_with_ecc_fallback
 from src.metrics import compute_metrics
 from src.preprocess import to_clahe_gray
 
@@ -62,13 +62,21 @@ def run_pair(ref_path: Path, mov_path: Path, cfg: dict, out_dir: Path, tag: str)
 
     rows: list[dict] = []
 
-    # 1. Ham (aynı uzayda: ref_raw vs mov_raw)
+    # 1. Ham (ayni uzayda: ref_raw vs mov_raw)
     m_raw = compute_metrics(ref_raw, mov_raw, mask_thresh=thresh)
-    rows.append({"pair_id": tag, "method": "raw", "ms": 0.0, "ok": 1, **m_raw})
+    rows.append({
+        "pair_id": tag,
+        "method": "raw",
+        "mode": "raw",
+        "orb_inliers": -1,
+        "ms": 0.0,
+        "ok": 1,
+        **m_raw,
+    })
 
     # 2. CLAHE + ORB-RANSAC
     t0 = time.perf_counter()
-    orb_img, H, _ = align_orb_ransac(
+    orb_img, H, orb_inliers = align_orb_ransac(
         ref_p,
         mov_p,
         nfeatures=int(o_cfg["nfeatures"]),
@@ -77,9 +85,17 @@ def run_pair(ref_path: Path, mov_path: Path, cfg: dict, out_dir: Path, tag: str)
     )
     dt_orb = (time.perf_counter() - t0) * 1000.0
     m_orb = compute_metrics(ref_p, orb_img, mask_thresh=thresh)
-    rows.append({"pair_id": tag, "method": "clahe_orb_ransac", "ms": dt_orb, "ok": int(H is not None), **m_orb})
+    rows.append({
+        "pair_id": tag,
+        "method": "clahe_orb_ransac",
+        "mode": "orb_ransac",
+        "orb_inliers": orb_inliers,
+        "ms": dt_orb,
+        "ok": int(H is not None),
+        **m_orb,
+    })
 
-    # 3. CLAHE + ECC (init_warp olmadan saf ECC'yi test etmek için _to_ecc_init_warp(None, motion) yapabilirsin)
+    # 3. CLAHE + ECC
     init_warp = _to_ecc_init_warp(H, motion)
     t0 = time.perf_counter()
     ecc_img, _, ecc_ok = align_ecc(
@@ -95,9 +111,33 @@ def run_pair(ref_path: Path, mov_path: Path, cfg: dict, out_dir: Path, tag: str)
     rows.append({
         "pair_id": tag,
         "method": "clahe_ecc",
+        "mode": "ecc_init_orb",
+        "orb_inliers": orb_inliers,
         "ms": dt_orb + dt_ecc,
         "ok": int(ecc_ok),
         **m_ecc,
+    })
+
+    # 4. CLAHE + ORB guard + ECC fallback
+    t0 = time.perf_counter()
+    fb_img, _, fb_mode, fb_inliers = align_orb_with_ecc_fallback(
+        ref_p,
+        mov_p,
+        min_inliers=int(o_cfg.get("min_matches", 12)),
+        ecc_motion=motion,
+        ecc_n_iter=int(e_cfg["n_iter"]),
+        ecc_eps=float(e_cfg["eps"]),
+    )
+    dt_fb = (time.perf_counter() - t0) * 1000.0
+    m_fb = compute_metrics(ref_p, fb_img, mask_thresh=thresh)
+    rows.append({
+        "pair_id": tag,
+        "method": "clahe_orb_ecc_fallback",
+        "mode": fb_mode,
+        "orb_inliers": fb_inliers,
+        "ms": dt_fb,
+        "ok": int(fb_mode != "raw_fallback"),
+        **m_fb,
     })
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -119,61 +159,38 @@ def main() -> None:
     out_dir = Path(args.out_dir)
     all_rows: list[dict] = []
 
-    if manifest_path.exists():
-        with manifest_path.open("r", encoding="utf-8") as f:
-            reader = list(csv.DictReader(f))[: args.max_pairs]
+    with manifest_path.open("r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
         for idx, row in enumerate(reader):
-            pair_rows = run_pair(
-                Path(row["visible_path"]),
-                Path(row["thermal_path"]),
-                cfg,
-                out_dir,
-                tag=f"{idx:03d}_{row['pair_id']}",
-            )
-            all_rows.extend(pair_rows)
-    else:
-        rng = np.random.default_rng(7)
-        ref = np.zeros((320, 320), dtype=np.uint8)
-        cv2.rectangle(ref, (50, 60), (260, 250), 210, 3)
-        cv2.circle(ref, (160, 150), 45, 175, -1)
-        ref = np.clip(ref.astype(np.int16) + rng.normal(0, 5, ref.shape), 0, 255).astype(np.uint8)
-
-        M = cv2.getRotationMatrix2D((160, 160), angle=2.5, scale=1.0)
-        M[0, 2] += 8.0
-        M[1, 2] -= 5.0
-        mov = cv2.warpAffine(ref, M, (320, 320), flags=cv2.INTER_LINEAR)
-
-        tmp_dir = out_dir / "_synthetic"
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        ref_p, mov_p = tmp_dir / "ref.png", tmp_dir / "mov.png"
-        cv2.imwrite(str(ref_p), ref)
-        cv2.imwrite(str(mov_p), mov)
-        all_rows = run_pair(ref_p, mov_p, cfg, out_dir, tag="synth_000")
+            if args.max_pairs > 0 and idx >= args.max_pairs:
+                break
+            ref_key = next((k for k in ("infrared_path", "ir_path", "ref_path", "thermal_path") if row.get(k)), None)
+            mov_key = next((k for k in ("visible_path", "vis_path", "mov_path", "rgb_path") if row.get(k)), None)
+            if ref_key and mov_key:
+                ref_path = Path(row[ref_key])
+                mov_path = Path(row[mov_key])
+            else:
+                split = row.get("split", "train")
+                stem = Path(row.get("pair_id") or f"{idx:06d}").name.split("_")[-1]
+                root = Path("data/raw/LLVIP")
+                ref_path = root / "infrared" / split / f"{stem}.jpg"
+                mov_path = root / "visible" / split / f"{stem}.jpg"
+            tag = row.get("pair_id") or f"{idx:03d}_{ref_path.stem}"
+            all_rows.extend(run_pair(ref_path, mov_path, cfg, out_dir, tag))
 
     if not all_rows:
-        print("Hiç çift işlenemedi.")
+        print("Islenecek cift bulunamadi.")
         return
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    csv_out = out_dir / "benchmark.csv"
-    with csv_out.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(
-            f, fieldnames=["pair_id", "method", "ms", "ok", "ssim", "rmse", "iou", "p95_abs_diff"]
-        )
+    csv_path = out_dir / "benchmark.csv"
+    fieldnames = list(all_rows[0].keys())
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(all_rows)
 
-    print(f"Kaydedildi: {csv_out} ({len(all_rows)} satır)")
-    for method in ("raw", "clahe_orb_ransac", "clahe_ecc"):
-        sub = [r for r in all_rows if r["method"] == method]
-        if not sub:
-            continue
-        print(
-            f"{method:18s} | SSIM={np.mean([r['ssim'] for r in sub]):.4f} | "
-            f"RMSE={np.mean([r['rmse'] for r in sub]):.2f} | "
-            f"IoU={np.mean([r['iou'] for r in sub]):.4f} | "
-            f"ms={np.mean([r['ms'] for r in sub]):.1f}"
-        )
+    print(f"Kaydedildi: {csv_path} ({len(all_rows)} satir)")
 
 
 if __name__ == "__main__":

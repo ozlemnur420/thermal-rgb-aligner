@@ -93,9 +93,9 @@ def _valid_homography_mask(H: np.ndarray | None, shape: tuple[int, int]) -> floa
 def align_orb_with_ecc_fallback(
     ref_gray: np.ndarray,
     mov_gray: np.ndarray,
-    min_inliers: int = 15,
-    min_area_ratio: float = 0.45,
-    max_area_ratio: float = 1.65,
+    min_inliers: int = 8,
+    min_area_ratio: float = 0.25,
+    max_area_ratio: float = 2.50,
     ecc_motion: str = "homography",
     ecc_n_iter: int = 120,
     ecc_eps: float = 1e-5,
