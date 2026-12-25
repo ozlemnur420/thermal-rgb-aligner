@@ -43,3 +43,9 @@ Comparison panels generated in `outputs/visuals/`:
 
 ![Synthetic Recovery](outputs/visuals/190001_synthetic_panel.jpg)
 ![Real Alignment](outputs/visuals/190001_real_panel.jpg)
+
+## Dataset & Citation
+The **LLVIP** dataset is not included in this repository due to its size (~3.7 GB). Download it from the official source and place the pairs under `data/`.
+
+- **Official Repository:** [bupt-ai-cz/LLVIP](https://github.com/bupt-ai-cz/LLVIP)
+- **Paper:** Jia, X., Zhu, C., Li, M., Tang, W., & Zhou, W. (2021). *LLVIP: A Visible-infrared Paired Dataset for Low-light Vision.* In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV) Workshops.
