@@ -1,4 +1,4 @@
-import cv2
+﻿import cv2
 import numpy as np
 
 
@@ -76,3 +76,49 @@ def align_orb_ransac(
     aligned = cv2.warpPerspective(mov_gray, H, (w, h))
     inliers = int(mask.sum()) if mask is not None else 0
     return aligned, H, inliers
+
+
+def _valid_homography_mask(H: np.ndarray | None, shape: tuple[int, int]) -> float:
+    if H is None or H.shape != (3, 3) or abs(float(np.linalg.det(H))) < 1e-6:
+        return 0.0
+    h, w = shape[:2]
+    corners = np.float32([[0, 0], [w, 0], [w, h], [0, h]]).reshape(-1, 1, 2)
+    projected = cv2.perspectiveTransform(corners, H)
+    if not np.isfinite(projected).all() or not cv2.isContourConvex(projected.astype(np.float32)):
+        return 0.0
+    area = float(cv2.contourArea(projected.astype(np.float32)))
+    return area / float(max(w * h, 1))
+
+
+def align_orb_with_ecc_fallback(
+    ref_gray: np.ndarray,
+    mov_gray: np.ndarray,
+    min_inliers: int = 15,
+    min_area_ratio: float = 0.45,
+    max_area_ratio: float = 1.65,
+    ecc_motion: str = "homography",
+    ecc_n_iter: int = 120,
+    ecc_eps: float = 1e-5,
+):
+    orb_aligned, H, inliers = align_orb_ransac(ref_gray, mov_gray)
+    area_ratio = _valid_homography_mask(H, ref_gray.shape[:2])
+
+    orb_ok = (
+        H is not None
+        and inliers >= min_inliers
+        and (min_area_ratio <= area_ratio <= max_area_ratio)
+    )
+    if orb_ok:
+        return orb_aligned, H, "orb_ransac", inliers
+
+    ecc_aligned, warp, ecc_ok = align_ecc(
+        ref_gray,
+        mov_gray,
+        motion=ecc_motion,
+        n_iter=ecc_n_iter,
+        eps=ecc_eps,
+    )
+    if ecc_ok:
+        return ecc_aligned, warp, "ecc_fallback", inliers
+
+    return mov_gray.copy(), None, "raw_fallback", inliers
