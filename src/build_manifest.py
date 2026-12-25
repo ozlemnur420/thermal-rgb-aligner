@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 import csv
 import cv2
 
@@ -6,17 +6,21 @@ import cv2
 def build_manifest(root_dir: str, out_csv: str, limit: int | None = 1500) -> None:
     root = Path(root_dir)
     vis_files = sorted(
-        list(root.rglob("*visible*/*.jpg")) + list(root.rglob("*visible*/*.png"))
+        [
+            p
+            for p in root.rglob("*")
+            if p.is_file()
+            and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+            and any(part.lower() == "visible" for part in p.parts)
+        ]
     )
     pairs = []
 
     for v_path in vis_files:
-        t_candidates = [
-            Path(str(v_path).replace("visible", "infrared")),
-            Path(str(v_path).replace("Visible", "Infrared")),
-        ]
-        t_path = next((p for p in t_candidates if p.exists()), None)
-        if t_path is None:
+        t_path = Path(
+            *("infrared" if part.lower() == "visible" else part for part in v_path.parts)
+        )
+        if not t_path.exists():
             continue
 
         img_v = cv2.imread(str(v_path), cv2.IMREAD_GRAYSCALE)
@@ -50,8 +54,8 @@ def build_manifest(root_dir: str, out_csv: str, limit: int | None = 1500) -> Non
         writer.writeheader()
         writer.writerows(pairs)
 
-    print(f"Kaydedilen çift sayısı: {len(pairs)} -> {out_path}")
+    print(f"Kaydedilen cift sayisi: {len(pairs)} -> {out_path}")
 
 
 if __name__ == "__main__":
-    build_manifest("data/raw", "data/manifest.csv", limit=1500)
+    build_manifest("data/raw/LLVIP", "data/manifest.csv", limit=1500)
